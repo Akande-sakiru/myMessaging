@@ -167,7 +167,6 @@ class GroupAndContactController extends Controller
             'contacts' => $contacts,
         ], 200);
     }
-
     public function getContactsByGroup(Request $request, $groupId)
     {
         $contacts = Contact::with('group')->where('group_id', $groupId)->get();
