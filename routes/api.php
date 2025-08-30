@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\GroupAndContactController;
+use App\Http\Controllers\MessageController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -26,4 +27,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/contacts', [GroupAndContactController::class, 'getAllContacts']);
     Route::get('/contacts/{groupId}', [GroupAndContactController::class, 'getContactsByGroup']);
     Route::get('/contacts/ten/{groupId}', [GroupAndContactController::class, 'getContactsByGroupTen']);
+    Route::post('/add-single-contact', [GroupAndContactController::class, 'addSingleContact']);
+    Route::post('/add-bulk-contact', [GroupAndContactController::class, 'addBulkContacts']);
+    Route::post('/messages/send', [MessageController::class, 'sendMessage']);
 });

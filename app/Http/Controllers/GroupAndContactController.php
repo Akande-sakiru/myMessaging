@@ -14,7 +14,6 @@ use Illuminate\Support\Facades\Validator;
 
 class GroupAndContactController extends Controller
 {
-
     public function createGroup(Request $request)
     {
         $request->validate([
@@ -201,5 +200,147 @@ class GroupAndContactController extends Controller
             'message'  => 'Contacts retrieved successfully.',
             'contacts' => $contacts,
         ], 200);
+    }
+
+    public function addSingleContact(Request $request)
+    {
+        $request->validate([
+            'full_name'   => 'required',
+            'phone'   => 'required|string|max:15|unique:contacts,phone',
+            'email'   => 'required|email|unique:contacts,email',
+            'group_name' => 'nullable|string|max:255',
+            'group_id'   => 'nullable|exists:groups,id',
+        ]);
+
+        if (!$request->group_id) {
+            if (!$request->group_name) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'group name is required.',
+                ], 422);
+            }
+
+            $group = Group::create([
+                'group_name' => $request->group_name,
+                'group_type' => "both",
+                'status'     => 'active',
+            ]);
+        } else {
+            $group = Group::where('id', $request->group_id)->first();
+        }
+
+        $contact = Contact::create([
+            'group_id'  => $group->id,
+            'full_name' => $request->full_name,
+            'email'     => $request->email,
+            'phone'     => $request->phone,
+        ]);
+
+        return response()->json([
+            'status'   => 'success',
+            'message'  => 'Contacts created successfully.',
+            'contacts' => $contact,
+        ], 201);
+    }
+
+    public function addBulkContacts(Request $request)
+    {
+        $request->validate([
+            'contacts'   => 'required',
+            'group_name' => 'nullable|string|max:255',
+            'group_id'   => 'nullable|exists:groups,id',
+        ]);
+
+        // Create group if not provided
+        if (!$request->group_id) {
+            if (!$request->group_name) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Group name is required when no group_id is provided.',
+                ], 422);
+            }
+
+            $group = Group::create([
+                'group_name' => $request->group_name,
+                'group_type' => "both",
+                'status'     => 'active',
+            ]);
+        } else {
+            $group = Group::findOrFail($request->group_id);
+        }
+
+        $contactsD = preg_split('/\r\n|\r|\n/', $request->contacts);
+        $contactsDetails = array_map('trim', $contactsD);
+        $contactsDetails = array_filter($contactsDetails);
+
+        // dd($contactsDetails);
+
+        $newlyCreated   = [];
+        $alreadyExists  = [];
+
+        $seenEmails = [];
+        $seenPhones = [];
+
+        foreach ($contactsDetails as $cont) {
+            $parts = explode(',', $cont);
+
+            $fullName = $parts[0] ?? null;
+            $email    = !empty($parts[1]) ? strtolower(trim($parts[1])) : null;
+            $phone    = !empty($parts[2]) ? trim($parts[2]) : null;
+
+            if (!$email && !$phone) {
+                continue; // skip if both are missing
+            }
+
+            // Skip if already seen in the same request
+            if (($email && in_array($email, $seenEmails)) || ($phone && in_array($phone, $seenPhones))) {
+                $alreadyExists[] = [
+                    'full_name' => $fullName,
+                    'email'     => $email,
+                    'phone'     => $phone,
+                    'reason'    => 'duplicate in request',
+                ];
+                continue;
+            }
+
+            // Check DB for existing contact
+            $exists = Contact::where(function ($q) use ($email, $phone) {
+                if ($email) {
+                    $q->where('email', $email);
+                }
+                if ($phone) {
+                    $q->orWhere('phone', $phone);
+                }
+            })->exists();
+
+            if ($exists) {
+                $alreadyExists[] = [
+                    'full_name' => $fullName,
+                    'email'     => $email,
+                    'phone'     => $phone,
+                    'reason'    => 'already in database',
+                ];
+            } else {
+                $contact = Contact::create([
+                    'group_id'  => $group->id,
+                    'full_name' => $fullName,
+                    'email'     => $email,
+                    'phone'     => $phone,
+                ]);
+
+                $newlyCreated[] = $contact;
+
+                // Mark as seen
+                if ($email) $seenEmails[] = $email;
+                if ($phone) $seenPhones[] = $phone;
+            }
+        }
+
+        return response()->json([
+            'status'          => true,
+            'newly_created'   => $newlyCreated,
+            'already_exists'  => $alreadyExists,
+            'message'         => 'Contacts processed successfully.',
+        ], 201);
     }
 }
